@@ -72,6 +72,9 @@ function releasePiece(pipelineDir, taskId) {
 
 const RECORD_STATES = ['coordinating', 'adhoc', 'pending', 'approved', 'review', 'blocked', 'needs-clarification', 'awaiting-confirm', 'done'];
 
+// Memoized lookup of a piece's record file across queue states. Keyed by pipelineDir + taskId so different pipelines do not collide.
+const recordFileCache = new Map();
+
 // The queue file holding the piece's record, or null. The drafting/ lanes are checked separately by inDrafting.
 function findRecordFile(pipelineDir, taskId) {
   for (const state of RECORD_STATES) {
