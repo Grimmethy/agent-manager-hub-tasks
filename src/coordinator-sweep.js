@@ -42,6 +42,7 @@ const { restackHubChain } = require('./hub-restack.js');
 const { assignMissingHubSerials, retitleHubMembers } = require('agent-manager/src/hub-serial.js');
 const { repairStaleHubRefs } = require('./hub-rename.js');
 const { applyCarryHold } = require('./carry-hold.js');
+const { foldTestsOnlyPieces } = require('./fold-tests-only.js');
 
 // S4a of the hub-tasks extraction (2026-09-24): populate the registry with this repo's
 // built-ins AND any AGENT_MANAGER_REGISTER_PATH plugin sources (agent-manager-hygiene)
@@ -360,6 +361,17 @@ async function coordinatorSweep({ pipelineDir, repoRoot, runGate = runStackedGat
 
   // Label every hub that has no HUB#### yet (oldest first), before the loop below reads them.
   try { const labelled = assignMissingHubSerials(pipelineDir); if (labelled) summary.hubsLabelled = labelled; } catch (e) { console.warn(`[coordinator-sweep] hub serial backfill failed (advisory): ${e.message}`); }
+
+  // FF-6/6b: fold tests-only pieces of existing hubs into the code piece before them (src/fold-tests-only.js). HUB_FOLD_TESTS_ONLY=off turns it off.
+  if (String(process.env.HUB_FOLD_TESTS_ONLY || '').trim().toLowerCase() !== 'off') {
+    try {
+      const fold = foldTestsOnlyPieces(pipelineDir);
+      if (fold.folded.length) {
+        summary.testsFolded = fold.folded.length;
+        for (const f of fold.folded) console.log(`[coordinator-sweep] folded tests-only piece ${f.tests} into ${f.into} (${f.files.join(', ')})`);
+      }
+    } catch (e) { console.warn(`[coordinator-sweep] tests-only fold failed (advisory): ${e.message}`); }
+  }
 
   let names;
   try {
