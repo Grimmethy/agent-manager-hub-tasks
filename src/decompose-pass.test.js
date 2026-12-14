@@ -133,3 +133,14 @@ test('register(): installs runDecomposePass as core\'s decompose-pass runner', (
   assert.equal(runner.runDecomposePass, runDecomposePass);
   setDecomposePassRunner(null);
 });
+
+test('the size check prompt names the warning signs only when they are there, and offers the owner question', async () => {
+  const prompts = [];
+  const ask = (task) => runDecomposePass(task, { call: async ({ prompt }) => { prompts.push(prompt); return { response: '{"one_pass": true}' }; } });
+  const plan = Array.from({ length: 11 }, (_, i) => `${i + 1}. step`).join('\n');
+  await ask({ title: 't', planResponse: plan, promptContext: { rawText: 'Change src/a.js, src/b.py, src/c.ts and web/d.html (not a.json).' } });
+  await ask({ title: 't', planResponse: '1. step', promptContext: { rawText: 'Change src/a.js, src/a.js and src/b.js.' } });
+  assert.match(prompts[0], /the plan has 11 numbered steps\n- 4 source files are named/);
+  assert.doesNotMatch(prompts[1], /Signs that often go with/);
+  assert.match(prompts[1], /\{"needs_owner": /);
+});

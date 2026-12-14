@@ -43,8 +43,25 @@ const CONTRACT_HINT = 'Optionally add a top-level "contract": a short string (at
 
 const FILES_HINT = 'Add "files": [exact repo-relative paths the piece creates or edits] to EVERY subtask. A docs-only piece lists only its doc paths. Any file the piece text names as something to change or add to MUST be in its files.';
 
+// What often goes with a task that turns out too big (plan-split-patterns). A prompt to look closely, never a limit: the model decides.
+const MANY_STEPS = 11;
+const MANY_FILES = 4;
+const SOURCE_FILE_RE = /(?<![\w./-])(?:[\w.-]+\/)*[\w.-]+\.(?:js|jsx|ts|tsx|py|rs|sh|css|html)(?![\w/])/g;
+
+function sizeSigns(task) {
+  const ctx = (task && task.promptContext) || {};
+  const plan = String((task && task.planResponse) || '');
+  const steps = (plan.match(/^\s*\d+[.)]\s+\S/gm) || []).length;
+  const files = new Set([task && task.title, ctx.rawText, plan].join('\n').match(SOURCE_FILE_RE) || []).size;
+  return [
+    ...(steps >= MANY_STEPS ? [`- the plan has ${steps} numbered steps`] : []),
+    ...(files >= MANY_FILES ? [`- ${files} source files are named`] : []),
+  ];
+}
+
 function preliminaryPrompt(task) {
   const ctx = (task && task.promptContext) || {};
+  const signs = sizeSigns(task);
   return [
     'You are assessing whether a task should be split BEFORE anyone tries to implement it.',
     '',
@@ -56,6 +73,9 @@ function preliminaryPrompt(task) {
     '',
     ...(task && typeof task._decomposeHint === 'string' && task._decomposeHint.trim()
       ? ['A plan reviewer suspected this is too large to land in one pass:', task._decomposeHint.trim(), '']
+      : []),
+    ...(signs.length
+      ? ['Signs that often go with a task too big for one pass (look closely; they are not rules and you decide):', ...signs, '']
       : []),
     'Decide: is this ONE atomic change that a single focused implementation pass can land,',
     'or does it span multiple INDEPENDENT files / subsystems / deliverables that should',
@@ -76,6 +96,8 @@ function preliminaryPrompt(task) {
     FILES_HINT,
     CONTRACT_HINT,
     'Give 2 to 6 subtasks when splitting.',
+    'OR, only when it cannot be cut without a product decision a person has to make (what it should do, never how to build it):',
+    '{"needs_owner": "the one question, in plain words"}',
   ].join('\n');
 }
 
