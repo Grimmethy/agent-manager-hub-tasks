@@ -34,6 +34,9 @@ const { findCrossHubPrerequisites, annotateWithPrerequisites, buildRealContext }
 // sidesteps.
 const ONE_FILE_RULE = 'Each piece must touch ONE file. Strongly prefer a NEW self-contained file/module over pieces that need edits scattered through a large existing file -- a fresh file written in one pass is what the local model can actually land; broad surgery in a big file is what it fails at.';
 
+// Asked for in both prompts: the pieces of a split are merged into main one at a time (owner 2026-12-13), so each must leave it working.
+const WORKING_STEP_RULE = 'The pieces are built and merged into the main branch ONE AT A TIME, in the order you give them, so the main branch must still work after each one: add the new thing first, move callers to it next, remove the old thing last.';
+
 // Asked for in both prompts: the declared scope the diff-sanity gate reads (piece-files.js). 2026-10-23: pieces without it were judged by a keyword scan.
 // Asked for in the preliminary prompt (the object form can carry a top-level key; the bare-array form of the other prompt cannot, so it is not asked there).
 const CONTRACT_HINT = 'Optionally add a top-level "contract": a short string (at most 2000 characters) listing the exact names (functions, JSON fields, file formats, environment variables) that MORE THAN ONE subtask relies on, each with where it is defined or "DEFINED BY SUBTASK n". Pieces are drafted separately; this is how they agree on names.';
@@ -60,6 +63,7 @@ function preliminaryPrompt(task) {
     'when it is genuinely multi-part.',
     '',
     ONE_FILE_RULE,
+    WORKING_STEP_RULE,
     '',
     'Answer with ONLY a JSON object, nothing else:',
     '{"one_pass": true}',
@@ -89,6 +93,7 @@ function postExhaustionPrompt(task, priorInvestigation, priorAttempt, opener) {
     priorAttempt ? `\nWhat the failed implementation pass explored:\n${priorAttempt}` : '',
     '',
     ONE_FILE_RULE,
+    WORKING_STEP_RULE,
     '',
     'Answer with ONLY a JSON array, nothing else:',
     '[{"title": "short imperative title", "rawText": "a 2-4 sentence description of just this piece"}, ...]',
