@@ -51,7 +51,7 @@ test('candidateSplitToSubTasks: one bounded piece per proposal, each scoped to i
   assert.doesNotMatch(subs[2].rawText, /Benefits:/, 'an empty benefits line is omitted');
 });
 
-test('applyCandidateSplitAsHub: queues ordered adhoc children on ONE stacked branch and returns a coordinating parent', () => {
+test('applyCandidateSplitAsHub: queues ordered adhoc children and returns a coordinating parent', () => {
   const pipe = pipeline();
   const result = applyCandidateSplitAsHub(parent({ premiumPriority: true }), pipe);
   assert.equal(result.coordinating, true);
@@ -59,13 +59,15 @@ test('applyCandidateSplitAsHub: queues ordered adhoc children on ONE stacked bra
   assert.equal(result.subTasks.length, 3);
   assert.ok(result.subTasks.every((t) => t.status === 'pending' && /^HUB0001-0\d-/.test(t.id)));
 
-  const kids = adhocFiles(pipe).sort((a, b) => a.stacked.seq - b.stacked.seq);
+  const kids = adhocFiles(pipe).sort((a, b) => a.id.localeCompare(b.id));
   assert.equal(kids.length, 3);
   assert.ok(kids.every((k) => k.domain === 'adhoc' && k.source === 'manual'));
   assert.ok(kids.every((k) => k.promptContext.decomposedFrom === 'function-length-fix-ac-2'), 'decomposedFrom marks a confirmed-atomic leaf: it is never split again');
   assert.ok(kids.every((k) => k.premiumPriority === true), 'a premium parent keeps its priority through decomposition');
-  assert.deepEqual(kids.map((k) => k.stacked.seq), [1, 2, 3]);
-  assert.equal(new Set(kids.map((k) => k.stacked.branch)).size, 1, 'one shared branch, so no parallel-edit conflicts');
+  // The link between pieces is core's choice (queueSubTasks): separate tasks chained by dependsOn (owner 2026-12-13), or the older shared branch.
+  // Either way it must be one consistent shape; the order is what this plugin owns.
+  const branches = new Set(kids.map((k) => (k.stacked ? k.stacked.branch : null)));
+  assert.equal(branches.size, 1, 'all pieces are linked the same way');
   assert.equal(kids[0].dependsOn, undefined);
   assert.deepEqual(kids[1].dependsOn, [kids[0].id]);
   assert.deepEqual(kids[2].dependsOn, [kids[1].id]);
