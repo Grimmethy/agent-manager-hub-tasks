@@ -144,3 +144,10 @@ test('the size check prompt names the warning signs only when they are there, an
   assert.doesNotMatch(prompts[1], /Signs that often go with/);
   assert.match(prompts[1], /\{"needs_owner": /);
 });
+
+test('a second run offers no owner question and tells the model to choose', async () => {
+  let prompt = '';
+  await runDecomposePass({ title: 't', _mustChoose: 'Option A or B?', promptContext: {} }, { call: async (a) => { prompt = a.prompt; return { response: '{"one_pass": true}' }; } });
+  assert.doesNotMatch(prompt, /needs_owner/);
+  assert.match(prompt, /You asked: "Option A or B\?" Nobody will answer that/);
+});

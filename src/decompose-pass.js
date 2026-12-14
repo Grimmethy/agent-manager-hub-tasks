@@ -96,8 +96,11 @@ function preliminaryPrompt(task) {
     FILES_HINT,
     CONTRACT_HINT,
     'Give 2 to 6 subtasks when splitting.',
-    'OR, only when it cannot be cut without a product decision a person has to make (what it should do, never how to build it):',
-    '{"needs_owner": "the one question, in plain words"}',
+    // The second run of a check whose first answer asked how to build the task: the choice is the model's and no question is offered.
+    ...(task && task._mustChoose
+      ? [`You asked: "${task._mustChoose}" Nobody will answer that: it is about how to build it. Pick the simpler way yourself and answer with the subtasks or {"one_pass": true}.`]
+      : ['OR, only when it cannot be cut without a product decision a person has to make (what it should do, never how to build it):',
+        '{"needs_owner": "the one question, in plain words"}']),
   ].join('\n');
 }
 
