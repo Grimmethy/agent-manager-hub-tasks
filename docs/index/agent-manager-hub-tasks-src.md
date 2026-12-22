@@ -41,7 +41,8 @@ Back to the [[doc/index/agent-manager-hub-tasks|repo map]].
 - `src/decompose-integration-gate-cleanup.test.js` -- Tests verify that failing worktree removal and ref deletion produce warnings without throwing, while successful cleanup omits the warnings property.
 - `src/decompose-integration-gate.js` -- The file defines a Python integration gate that py_compiles, imports, diffs routes, and optionally boots moved files.
 - `src/decompose-integration-gate.test.js` -- The file contains Node.js tests for a Python integration gate that checks route diffs, imports, and worktree setup.
-- `src/decompose-pass.js` -- A JavaScript module implementing a decompose pass that decides whether tasks need splitting and produces sub-task JSON.
+- `src/decompose-pass-coverage.test.js` -- The file defines tests for the decompose pass coverage feature, verifying prompt generation and split-covers gate behavior.
+- `src/decompose-pass.js` -- The file defines a decompose-only pass that decides whether an adhoc task needs splitting and produces sub-task JSON.
 - `src/decompose-pass.test.js` -- It contains Node.js tests for the decompose-pass module, covering runDecomposePass and extractSubTasks with stubbed calls and assertions.
 - `src/decompose-working-steps.test.js` -- A test verifying that two functions reference a constant defining a working step rule about building and merging pieces one at a time.
 
