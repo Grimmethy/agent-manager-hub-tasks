@@ -28,6 +28,7 @@ const { resolveContradictions } = require('./piece-lint.js');
 const { annotateWithImpact, gitGrep } = require('./impact-files.js');
 const { validContract, withContract, gitRepoHas, annotateUnverifiedNames } = require('./contract-block.js');
 const { findCrossHubPrerequisites, annotateWithPrerequisites, buildRealContext } = require('./cross-hub-prereqs.js');
+const { parentCriteria } = require('agent-manager/src/split-covers.js');
 
 // The size/shape rule the local model needs spelled out -- its whole failure mode is
 // "many edits scattered through a 6000-line file", which a new self-contained module
@@ -42,6 +43,33 @@ const WORKING_STEP_RULE = 'The pieces are built and merged into the main branch 
 const CONTRACT_HINT = 'Optionally add a top-level "contract": a short string (at most 2000 characters) listing the exact names (functions, JSON fields, file formats, environment variables) that MORE THAN ONE subtask relies on, each with where it is defined or "DEFINED BY SUBTASK n". Pieces are drafted separately; this is how they agree on names.';
 
 const FILES_HINT = 'Add "files": [exact repo-relative paths the piece creates or edits] to EVERY subtask. A docs-only piece lists only its doc paths. Any file the piece text names as something to change or add to MUST be in its files.';
+
+// Review judges a split on coverage of the request before anything else, and the splitter was never told (2026-12-21: 46 refused splits in one day of Haiku
+// lanes, most for a test run, sweep, check or wiring step that no piece had). Asked for in the preliminary prompt only: it can answer one_pass instead.
+const COVERAGE_RULE = 'The pieces TOGETHER must deliver everything the task and its plan ask for: every change and its wiring into the code that uses it, every named file, test run, browser check and sweep of existing records. Review rejects a split that leaves one out. Nothing may be left as a follow-up or as not covered by these subtasks: give it to a piece (a test or check goes to the piece whose code it checks). The split itself contains no code.';
+
+// The task's acceptance lines, numbered, with the request that each piece name the ones it makes true. agent-manager's split-covers gate reads the answer
+// (`covers`): a line no piece names sends the split back once before review. [] when the task and plan carry no lines.
+function coverageAsk(task) {
+  const lines = parentCriteria(task);
+  if (!lines.length) return [];
+  return [
+    '',
+    'The acceptance lines of the task, numbered:',
+    ...lines.map((line, i) => `${i + 1}. ${line}`),
+    'Add "covers": [the numbers of the acceptance lines that piece makes true] to EVERY subtask. Every number above must appear in at least one subtask.',
+  ];
+}
+
+// Give each parsed subtask the `covers` numbers its raw item declared (matched by title). A subtask that declared none keeps no `covers`.
+function attachCovers(subTasks, rawItems) {
+  const byTitle = new Map();
+  for (const it of rawItems) {
+    if (!it || typeof it.title !== 'string' || !Array.isArray(it.covers)) continue;
+    byTitle.set(it.title.trim(), [...new Set(it.covers.filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b));
+  }
+  return subTasks.map((s) => (byTitle.has(s.title) ? { ...s, covers: byTitle.get(s.title) } : s));
+}
 
 // What often goes with a task that turns out too big (plan-split-patterns). A prompt to look closely, never a limit: the model decides.
 const MANY_STEPS = 11;
@@ -84,6 +112,8 @@ function preliminaryPrompt(task) {
     '',
     ONE_FILE_RULE,
     WORKING_STEP_RULE,
+    COVERAGE_RULE,
+    ...coverageAsk(task),
     '',
     'Answer with ONLY a JSON object, nothing else:',
     '{"one_pass": true}',
@@ -156,7 +186,7 @@ function extractSubTasks(text) {
         const subs = parseSubTaskProposals(JSON.stringify(obj.subtasks));
         if (subs && subs.length >= 2) {
           const contract = validContract(obj.contract);
-          return { subTasks: attachFiles(subs, obj.subtasks), ...(contract ? { contract } : {}) };
+          return { subTasks: attachCovers(attachFiles(subs, obj.subtasks), obj.subtasks), ...(contract ? { contract } : {}) };
         }
         return null;
       }
@@ -279,4 +309,4 @@ function register() {
   setDecomposePassRunner({ runDecomposePass });
 }
 
-module.exports = { runDecomposePass, extractSubTasks, ONE_FILE_RULE, REPEATED_DECOMPOSE_OPENER, register };
+module.exports = { runDecomposePass, extractSubTasks, preliminaryPrompt, COVERAGE_RULE, ONE_FILE_RULE, REPEATED_DECOMPOSE_OPENER, register };
