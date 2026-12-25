@@ -15,8 +15,8 @@ Back to the [[doc/index/agent-manager-hub-tasks|repo map]].
 
 ## child
 
-- `src/child-record.js` -- It exports findChildRecord and LIVE_STATES, with findChildRecord preferring a done queue entry over a live queue entry for a given id.
-- `src/child-record.test.js` -- It tests findChildRecord's done-wins behavior, edge cases, caching, and LIVE_STATES membership.
+- `src/child-record.js` -- Exports a function that prefers a done/ copy over a live queue record for a given id.
+- `src/child-record.test.js` -- Tests that done/ copies win over live records and that missing or malformed files fall back silently or with a warning.
 
 ## contract
 
