@@ -69,3 +69,24 @@ test('LIVE_STATES lists the queue states a hub piece can wait in, and never done
   for (const s of ['pending', 'adhoc', 'approved', 'review', 'blocked', 'needs-clarification', 'awaiting-confirm']) assert.ok(LIVE_STATES.includes(s), s);
   for (const s of ['done', 'archived', 'archived_no_action', 'drafting']) assert.ok(!LIVE_STATES.includes(s), s);
 });
+
+test('a malformed done copy warns once naming its path and falls back to the live record; a missing done copy stays silent', () => {
+  const dir = pipeline();
+  put(dir, 'pending', { id: 'w-1', status: 'pending' });
+  const badFile = path.join(dir, 'queue', 'done', 'w-1.json');
+  fs.writeFileSync(badFile, '{not json');
+  const warnings = [];
+  const savedWarn = console.warn;
+  console.warn = (m) => warnings.push(String(m));
+  try {
+    assert.equal(findChildRecord(dir, 'w-1', finder(['pending', 'done'])).state, 'pending');
+    assert.equal(warnings.length, 1);
+    assert.ok(warnings[0].includes(badFile), warnings[0]);
+    warnings.length = 0;
+    put(dir, 'pending', { id: 'x-1', status: 'pending' });
+    assert.equal(findChildRecord(dir, 'x-1', finder(['pending'])).state, 'pending');
+    assert.equal(warnings.length, 0, 'a missing done copy must not warn');
+  } finally {
+    console.warn = savedWarn;
+  }
+});

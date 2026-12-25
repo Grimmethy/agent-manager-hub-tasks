@@ -10,8 +10,16 @@ const path = require('node:path');
 
 const LIVE_STATES = ['pending', 'adhoc', 'approved', 'review', 'blocked', 'needs-clarification', 'awaiting-confirm', 'coordinating'];
 
+// A missing file is normal (most pieces have no done copy) and returns null silently. A file that exists but
+// cannot be read or parsed also returns null, so findChildRecord treats it as absent and falls back to the live
+// record; it emits one warning naming the path and error message (never the file contents).
 function readJson(file, fsImpl = fs) {
-  try { return JSON.parse(fsImpl.readFileSync(file, 'utf8')); } catch { return null; }
+  try { return JSON.parse(fsImpl.readFileSync(file, 'utf8')); } catch (err) {
+    if (!err || err.code !== 'ENOENT') {
+      console.warn(`child-record: treating unreadable record ${file} as absent: ${err && err.message}`);
+    }
+    return null;
+  }
 }
 
 // -> { task, state, file } | null. `find` is core's findTaskRecordById (injectable).
