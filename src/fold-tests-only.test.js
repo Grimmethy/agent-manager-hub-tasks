@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { foldTestsOnlyPieces, isTestsOnly } = require('./fold-tests-only.js');
+const { foldTestsOnlyPieces, foldHub, isTestsOnly, IDLE_STATES } = require('./fold-tests-only.js');
 
 function pipeline() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fold-tests-'));
@@ -101,4 +101,39 @@ test('a tests piece is never folded past a piece that is in flight', () => {
   put(dir, 'adhoc', piece('P-03', ['src/b.test.js']));
   assert.deepStrictEqual(foldTestsOnlyPieces(dir).folded, []);
   assert.doesNotMatch(get(dir, 'pending', 'P-01').promptContext.rawText, /FOLDED TESTS/);
+});
+
+test('foldHub reads each subtask record a bounded number of times, however many folds happen', () => {
+  // Counts synchronous reads of queue records while folding a hub. Every subtask after the first is a tests-only piece
+  // in adhoc/ (one read per lookup); the bound is one read per subtask per idle state, whatever the hub size.
+  function readsFor(n) {
+    const dir = pipeline();
+    const ids = Array.from({ length: n }, (_, i) => `P-${String(i + 1).padStart(2, '0')}`);
+    put(dir, 'pending', piece(ids[0], ['src/a.js']));
+    for (const id of ids.slice(1)) put(dir, 'adhoc', piece(id, [`src/${id}.test.js`]));
+    let reads = 0;
+    const fsImpl = Object.assign({}, fs, {
+      readFileSync(file, enc) {
+        if (String(file).includes(`${path.sep}queue${path.sep}`)) reads++;
+        return fs.readFileSync(file, enc);
+      },
+    });
+    foldHub(dir, { subTasks: ids.map((id) => ({ id })) }, { fsImpl });
+    return reads;
+  }
+  for (const n of [2, 10]) {
+    const reads = readsFor(n);
+    assert.ok(reads <= n * IDLE_STATES.length, `${n} subtasks made ${reads} reads`);
+  }
+});
+
+test('foldHub returns the same folds for a tests-only piece, a code piece and a missing record', () => {
+  const dir = pipeline();
+  put(dir, 'pending', piece('P-01', ['src/a.js']));
+  put(dir, 'adhoc', piece('P-02', ['src/a.test.js']));
+  put(dir, 'adhoc', piece('P-04', ['src/b.js']));
+  // P-03 has no record in any idle folder: skipped.
+  const folds = foldHub(dir, { subTasks: [{ id: 'P-01' }, { id: 'P-02' }, { id: 'P-03' }, { id: 'P-04' }] });
+  assert.deepStrictEqual(folds, [{ tests: 'P-02', into: 'P-01', files: ['src/a.test.js'] }]);
+  assert.strictEqual(get(dir, 'adhoc', 'P-04').id, 'P-04');
 });

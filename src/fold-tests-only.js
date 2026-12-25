@@ -65,14 +65,18 @@ function writeJson(file, rec, fsImpl) {
 // Fold the tests-only pieces of one hub. -> [{ tests, into, files }] for every fold done.
 function foldHub(pipelineDir, hub, { fsImpl = fs, now = Date.now() } = {}) {
   const ids = (Array.isArray(hub.subTasks) ? hub.subTasks : []).map((s) => String(s && typeof s === 'object' ? s.id : s || '')).filter(Boolean);
+  // Every subtask's idle record is read once, up front, in one batched pass. The loop below and the sibling
+  // repoint work from this cache (kept current as folds write and close records), so no file is re-read per iteration.
+  const cache = new Map(ids.map((id) => [id, idleRecord(pipelineDir, id, fsImpl)]));
+  const idle = (id) => cache.get(id) || null;
   const folds = [];
   for (let i = 1; i < ids.length; i++) {
-    const t = idleRecord(pipelineDir, ids[i], fsImpl);
+    const t = idle(ids[i]);
     if (!t || !isTestsOnly(t.rec)) continue;
     let target = null;
     let targetId = null;
     for (let k = i - 1; k >= 0; k--) {
-      const c = idleRecord(pipelineDir, ids[k], fsImpl);
+      const c = idle(ids[k]);
       if (!c) break;                                   // the nearest earlier piece is built or in flight: leave the tests piece alone
       if (!isTestsOnly(c.rec)) { target = c; targetId = ids[k]; break; }
     }
@@ -97,9 +101,10 @@ function foldHub(pipelineDir, hub, { fsImpl = fs, now = Date.now() } = {}) {
     writeJson(target.file, target.rec, fsImpl);
     writeJson(doneFile, t.rec, fsImpl);
     fsImpl.unlinkSync(t.file);
+    cache.set(ids[i], null);   // the tests piece is closed: no longer an idle record
     // Siblings that waited for the tests piece now wait for what it waited for.
     for (const sid of ids) {
-      const s = idleRecord(pipelineDir, sid, fsImpl);
+      const s = idle(sid);
       if (!s || !Array.isArray(s.rec.dependsOn) || !s.rec.dependsOn.includes(ids[i])) continue;
       s.rec.dependsOn = [...new Set(s.rec.dependsOn.flatMap((d) => (d === ids[i] ? tDeps : [d])))];
       historyEvent(s.rec, 'deps-repointed', `dependency ${ids[i]} was folded into ${t.rec.supersededBy}`, now);
