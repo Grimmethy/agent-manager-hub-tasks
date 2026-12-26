@@ -137,3 +137,69 @@ test('foldHub returns the same folds for a tests-only piece, a code piece and a 
   assert.deepStrictEqual(folds, [{ tests: 'P-02', into: 'P-01', files: ['src/a.test.js'] }]);
   assert.strictEqual(get(dir, 'adhoc', 'P-04').id, 'P-04');
 });
+
+test('a piece that mixes a test file with a code file is not folded, at fold level', () => {
+  const dir = pipeline();
+  hub(dir, ['P-01', 'P-02']);
+  put(dir, 'pending', piece('P-01', ['src/a.js']));
+  put(dir, 'adhoc', piece('P-02', ['src/a.test.js', 'src/a.js']));
+  assert.deepStrictEqual(foldTestsOnlyPieces(dir).folded, []);
+  assert.ok(get(dir, 'adhoc', 'P-02'));
+  assert.ok(!get(dir, 'pending', 'P-01').promptContext.rawText.includes('FOLDED TESTS'));
+});
+
+test('a piece with no Files line is never folded', () => {
+  const dir = pipeline();
+  hub(dir, ['P-01', 'P-02']);
+  put(dir, 'pending', piece('P-01', ['src/a.js']));
+  put(dir, 'adhoc', { id: 'P-02', title: 'P-02', promptContext: { rawText: 'Do P-02 with no files line.' } });
+  assert.deepStrictEqual(foldTestsOnlyPieces(dir).folded, []);
+  assert.ok(get(dir, 'adhoc', 'P-02'));
+});
+
+test('every test-path family is recognised and near-misses are not', () => {
+  for (const f of ['tests/a.js', '__tests__/a.js', 'x/test_x.py', 'x_test.py', 'src/x.spec.ts', 'src/x.test.mjs']) {
+    assert.strictEqual(isTestsOnly(piece('x', [f])), true, f);
+  }
+  for (const f of ['src/latest.js', 'src/contest_data.py']) {
+    assert.strictEqual(isTestsOnly(piece('x', [f])), false, f);
+  }
+});
+
+test('a code piece with a pinned worker is never folded into', () => {
+  const dir = pipeline();
+  hub(dir, ['P-01', 'P-02']);
+  put(dir, 'pending', piece('P-01', ['src/a.js'], { pinnedWorker: 'worker-y' }));
+  put(dir, 'adhoc', piece('P-02', ['src/a.test.js']));
+  assert.deepStrictEqual(foldTestsOnlyPieces(dir).folded, []);
+  assert.ok(get(dir, 'adhoc', 'P-02'));
+  assert.ok(!get(dir, 'pending', 'P-01').promptContext.rawText.includes('FOLDED TESTS'));
+});
+
+test('a tests piece folds into the nearest earlier unbuilt code piece, not the first', () => {
+  const dir = pipeline();
+  hub(dir, ['P-01', 'P-02', 'P-03']);
+  put(dir, 'pending', piece('P-01', ['src/a.js']));
+  put(dir, 'pending', piece('P-02', ['src/b.js']));
+  put(dir, 'adhoc', piece('P-03', ['src/b.test.js']));
+  const r = foldTestsOnlyPieces(dir);
+  assert.deepStrictEqual(r.folded.map((f) => [f.tests, f.into]), [['P-03', 'P-02']]);
+  assert.ok(get(dir, 'pending', 'P-02').promptContext.rawText.includes('FOLDED TESTS (from P-03'));
+  assert.ok(!get(dir, 'pending', 'P-01').promptContext.rawText.includes('FOLDED TESTS'));
+});
+
+test('a fold records one folded-tests history entry and leaves no temp file behind', () => {
+  const dir = pipeline();
+  hub(dir, ['P-01', 'P-02']);
+  put(dir, 'pending', piece('P-01', ['src/a.js']));
+  put(dir, 'adhoc', piece('P-02', ['src/a.test.js']));
+  foldTestsOnlyPieces(dir);
+  const code = get(dir, 'pending', 'P-01');
+  const entries = (code.history || []).filter((h) => h.stage === 'folded-tests');
+  assert.strictEqual(entries.length, 1);
+  assert.ok(entries[0].detail.includes('P-02'));
+  assert.ok(code.promptContext.rawText.includes('Files: src/a.js, src/a.test.js'));
+  for (const s of ['adhoc', 'pending', 'done', 'coordinating']) {
+    for (const f of fs.readdirSync(path.join(dir, 'queue', s))) assert.ok(!f.includes('.tmp-'), `${s}/${f}`);
+  }
+});
