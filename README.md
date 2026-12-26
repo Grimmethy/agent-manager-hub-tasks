@@ -41,3 +41,7 @@ npm install   # links ../agent-manager via a file: dependency -- must resolve, v
               # to the exact checkout core itself runs from
 npm test
 ```
+
+## License
+
+MIT, see `LICENSE`.
