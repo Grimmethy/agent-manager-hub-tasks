@@ -224,3 +224,46 @@ test('a fold records one folded-tests history entry and leaves no temp file behi
     for (const f of fs.readdirSync(path.join(dir, 'queue', s))) assert.ok(!f.includes('.tmp-'), `${s}/${f}`);
   }
 });
+
+test('a sibling that waited on a folded tests piece depends on what it waited for, once, and keeps its other dependency', () => {
+  const dir = pipeline();
+  hub(dir, ['P-01', 'P-02', 'P-03', 'P-04']);
+  put(dir, 'pending', piece('P-01', ['src/a.js']));
+  put(dir, 'adhoc', piece('P-02', ['src/a.test.js'], { dependsOn: ['P-01'] }));
+  put(dir, 'adhoc', piece('P-03', ['src/b.js'], { dependsOn: ['P-02', 'P-01', 'P-04'] }));
+  put(dir, 'pending', piece('P-04', ['src/c.js']));
+  assert.deepStrictEqual(foldTestsOnlyPieces(dir).folded.map((f) => f.tests), ['P-02']);
+  const sib = get(dir, 'adhoc', 'P-03');
+  assert.deepStrictEqual(sib.dependsOn, ['P-01', 'P-04']);
+  assert.strictEqual(sib.dependsOn.filter((d) => d === 'P-01').length, 1);
+  assert.ok(!sib.dependsOn.includes('P-02'));
+  assert.ok((sib.history || []).some((h) => h.stage === 'deps-repointed'));
+});
+
+test('a code piece with no Files line gets a Files line made of the tests piece files', () => {
+  const dir = pipeline();
+  hub(dir, ['P-01', 'P-02']);
+  put(dir, 'pending', { id: 'P-01', title: 'P-01', promptContext: { rawText: 'Do P-01 with no files line.' } });
+  put(dir, 'adhoc', piece('P-02', ['src/a.test.js']));
+  assert.deepStrictEqual(foldTestsOnlyPieces(dir).folded.map((f) => [f.tests, f.into]), [['P-02', 'P-01']]);
+  const text = get(dir, 'pending', 'P-01').promptContext.rawText;
+  assert.ok(text.endsWith('\nFiles: src/a.test.js'), text);
+  assert.strictEqual((text.match(/^Files:/gm) || []).length, 1);
+});
+
+test('near-miss paths such as src/contest/x.js and src/testing/x.js are not tests-only', () => {
+  for (const f of ['src/contest/x.js', 'src/testing/x.js']) {
+    assert.strictEqual(isTestsOnly(piece('x', [f])), false, f);
+  }
+});
+
+test('a tests-only piece with a pinned worker is never folded and stays where it is', () => {
+  const dir = pipeline();
+  hub(dir, ['P-01', 'P-02']);
+  put(dir, 'pending', piece('P-01', ['src/a.js']));
+  put(dir, 'adhoc', piece('P-02', ['src/a.test.js'], { pinnedWorker: 'worker-z' }));
+  assert.deepStrictEqual(foldTestsOnlyPieces(dir).folded, []);
+  assert.ok(get(dir, 'adhoc', 'P-02'));
+  assert.strictEqual(get(dir, 'done', 'P-02'), null);
+  assert.ok(!get(dir, 'pending', 'P-01').promptContext.rawText.includes('FOLDED TESTS'));
+});
