@@ -7,7 +7,7 @@
 
 ## Areas
 
-- [[doc/index/agent-manager-hub-tasks-root|./]] -- 4 files
+- [[doc/index/agent-manager-hub-tasks-root|./]] -- 5 files
 - [[doc/index/agent-manager-hub-tasks-vendor-core-agent-manager-src|.vendor-core/agent-manager/src/]] -- 1 file
 - [[doc/index/agent-manager-hub-tasks-docs|Docs/]] -- 3 files
 - [[doc/index/agent-manager-hub-tasks-docs-agents|docs/agents/]] -- 1 file
