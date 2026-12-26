@@ -48,8 +48,8 @@ Back to the [[doc/index/agent-manager-hub-tasks|repo map]].
 
 ## fold
 
-- `src/fold-tests-only.js` -- It folds tests-only pieces into the nearest earlier unbuilt non-tests piece of the same hub.
-- `src/fold-tests-only.test.js` -- It defines eight node:test cases for fold-tests-only.js functions foldTestsOnlyPieces and isTestsOnly.
+- `src/fold-tests-only.js` -- The file defines a function that folds tests-only pieces into earlier code pieces by merging files and closing the tests pieces as superseded.
+- `src/fold-tests-only.test.js` -- The file contains Node.js tests for a function that merges test pieces into preceding code pieces.
 
 ## hub
 
