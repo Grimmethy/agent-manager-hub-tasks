@@ -7,7 +7,7 @@
 // (the authoritative scope core's queueSubTasks writes, see piece-files.js) names only test files. It is folded into the nearest EARLIER piece
 // of the same hub that is still unbuilt and is not tests-only itself: that piece's text gets the tests piece's text appended and its Files:
 // line gets the test files, and the tests piece is closed as superseded (moved to queue/done/ with terminalDisposition 'superseded' and
-// supersededBy, which the coordinator counts as finished). Siblings that depended on the tests piece now depend on what it depended on.
+// supersededBy, which the coordinator counts as finished). Siblings that depended on the tests piece now depend on the piece it was folded into (its target), not on the tests piece's own dependencies.
 //
 // Only idle, unbuilt records are touched: a piece in adhoc/, pending/, blocked/ or needs-clarification/ with no lease. A piece being drafted,
 // reviewed, approved or already built is never changed, and when the earlier code piece is no longer idle the tests piece is left as it is.
@@ -97,16 +97,15 @@ function foldHub(pipelineDir, hub, { fsImpl = fs, now = Date.now() } = {}) {
     t.rec.terminalDisposition = 'superseded';
     t.rec.supersededBy = targetId;
     historyEvent(t.rec, 'superseded', `folded into ${t.rec.supersededBy} (tests-only piece, FF-6/6b)`, now);
-    const tDeps = Array.isArray(t.rec.dependsOn) ? t.rec.dependsOn : [];
     writeJson(target.file, target.rec, fsImpl);
     writeJson(doneFile, t.rec, fsImpl);
     fsImpl.unlinkSync(t.file);
     cache.set(ids[i], null);   // the tests piece is closed: no longer an idle record
-    // Siblings that waited for the tests piece now wait for what it waited for.
+    // Siblings that waited for the tests piece now wait for the piece it was folded into (the target), which carries its text and files.
     for (const sid of ids) {
       const s = idle(sid);
       if (!s || !Array.isArray(s.rec.dependsOn) || !s.rec.dependsOn.includes(ids[i])) continue;
-      s.rec.dependsOn = [...new Set(s.rec.dependsOn.flatMap((d) => (d === ids[i] ? tDeps : [d])))];
+      s.rec.dependsOn = [...new Set(s.rec.dependsOn.flatMap((d) => (d === ids[i] ? [targetId] : [d])))];
       historyEvent(s.rec, 'deps-repointed', `dependency ${ids[i]} was folded into ${t.rec.supersededBy}`, now);
       writeJson(s.file, s.rec, fsImpl);
     }
