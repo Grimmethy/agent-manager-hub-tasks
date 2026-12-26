@@ -103,6 +103,27 @@ test('a tests piece is never folded past a piece that is in flight', () => {
   assert.doesNotMatch(get(dir, 'pending', 'P-01').promptContext.rawText, /FOLDED TESTS/);
 });
 
+test('a dependent of a folded tests piece waits for the target it was folded into, not for the tests piece own dependencies', () => {
+  const dir = pipeline();
+  hub(dir, ['P-01', 'P-02', 'P-03']);
+  put(dir, 'pending', piece('P-01', ['src/a.js']));
+  put(dir, 'adhoc', piece('P-02', ['src/a.test.js'], { dependsOn: ['EXT-9'] }));
+  put(dir, 'adhoc', piece('P-03', ['src/b.js'], { dependsOn: ['P-02'] }));
+  foldTestsOnlyPieces(dir);
+  assert.deepStrictEqual(get(dir, 'adhoc', 'P-03').dependsOn, ['P-01']);
+});
+
+test('a dependent keeps its other dependsOn entries with no duplicates after a fold', () => {
+  const dir = pipeline();
+  hub(dir, ['P-01', 'P-02', 'P-03']);
+  put(dir, 'pending', piece('P-01', ['src/a.js']));
+  put(dir, 'adhoc', piece('P-02', ['src/a.test.js']));
+  put(dir, 'done', piece('P-00', ['src/z.js']));
+  put(dir, 'adhoc', piece('P-03', ['src/b.js'], { dependsOn: ['P-02', 'P-00', 'P-01'] }));
+  foldTestsOnlyPieces(dir);
+  assert.deepStrictEqual(get(dir, 'adhoc', 'P-03').dependsOn, ['P-01', 'P-00']);
+});
+
 test('foldHub reads each subtask record a bounded number of times, however many folds happen', () => {
   // Counts synchronous reads of queue records while folding a hub. Every subtask after the first is a tests-only piece
   // in adhoc/ (one read per lookup); the bound is one read per subtask per idle state, whatever the hub size.
