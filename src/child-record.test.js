@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { findChildRecord, LIVE_STATES } = require('./child-record.js');
 
 const pipeline = () => {
@@ -20,6 +21,13 @@ const finder = (order) => (dir, id) => {
     if (fs.existsSync(file)) return { task: JSON.parse(fs.readFileSync(file, 'utf8')), state, file };
   }
   return null;
+};
+// readJson is private to child-record.js; load a copy of that module with readJson exported, in a sandbox, so its return values can be tested directly.
+const loadReadJson = () => {
+  const src = fs.readFileSync(path.join(__dirname, 'child-record.js'), 'utf8') + '\nmodule.exports.readJson = readJson;';
+  const mod = { exports: {} };
+  vm.runInNewContext(src, { module: mod, exports: mod.exports, require, console, __dirname, __filename }, { filename: 'child-record.js' });
+  return mod.exports.readJson;
 };
 
 test('an applied copy in done/ wins over the same id still waiting in a live queue (a hand-carried piece leaves its original behind)', () => {
@@ -70,22 +78,44 @@ test('LIVE_STATES lists the queue states a hub piece can wait in, and never done
   for (const s of ['done', 'archived', 'archived_no_action', 'drafting']) assert.ok(!LIVE_STATES.includes(s), s);
 });
 
-test('a malformed done copy warns once naming its path and falls back to the live record; a missing done copy stays silent', () => {
+test('a malformed done copy warns once with the exact parse error and falls back to the live record; a missing done copy stays silent', () => {
   const dir = pipeline();
   put(dir, 'pending', { id: 'w-1', status: 'pending' });
   const badFile = path.join(dir, 'queue', 'done', 'w-1.json');
   fs.writeFileSync(badFile, '{not json');
+  let parseMsg;
+  try { JSON.parse('{not json'); } catch (e) { parseMsg = e.message; }
   const warnings = [];
   const savedWarn = console.warn;
   console.warn = (m) => warnings.push(String(m));
   try {
     assert.equal(findChildRecord(dir, 'w-1', finder(['pending', 'done'])).state, 'pending');
     assert.equal(warnings.length, 1);
-    assert.ok(warnings[0].includes(badFile), warnings[0]);
+    assert.equal(warnings[0], `child-record: treating unreadable record ${badFile} as absent: ${parseMsg}`);
     warnings.length = 0;
     put(dir, 'pending', { id: 'x-1', status: 'pending' });
     assert.equal(findChildRecord(dir, 'x-1', finder(['pending'])).state, 'pending');
     assert.equal(warnings.length, 0, 'a missing done copy must not warn');
+  } finally {
+    console.warn = savedWarn;
+  }
+});
+
+test('readJson answers null for any unreadable file (silent for ENOENT, one warning otherwise), never a stand-in value', () => {
+  const readJson = loadReadJson();
+  const warnings = [];
+  const savedWarn = console.warn;
+  console.warn = (m) => warnings.push(String(m));
+  try {
+    const enoent = { readFileSync: () => { const e = new Error('gone'); e.code = 'ENOENT'; throw e; } };
+    assert.strictEqual(readJson('/missing.json', enoent), null);
+    assert.equal(warnings.length, 0, 'ENOENT must stay silent');
+    const denied = { readFileSync: () => { const e = new Error('denied'); e.code = 'EACCES'; throw e; } };
+    assert.strictEqual(readJson('/locked.json', denied), null);
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0], 'child-record: treating unreadable record /locked.json as absent: denied');
+    const good = { readFileSync: () => '{"id":"r-1"}' };
+    assert.equal(JSON.stringify(readJson('/ok.json', good)), '{"id":"r-1"}');
   } finally {
     console.warn = savedWarn;
   }
