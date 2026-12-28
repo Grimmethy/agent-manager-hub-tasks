@@ -133,13 +133,18 @@ test('foldHub reads each subtask record a bounded number of times, however many 
     put(dir, 'pending', piece(ids[0], ['src/a.js']));
     for (const id of ids.slice(1)) put(dir, 'adhoc', piece(id, [`src/${id}.test.js`]));
     let reads = 0;
+    const perPath = new Map();
     const fsImpl = Object.assign({}, fs, {
       readFileSync(file, enc) {
-        if (String(file).includes(`${path.sep}queue${path.sep}`)) reads++;
+        if (String(file).includes(`${path.sep}queue${path.sep}`)) {
+          reads++;
+          perPath.set(String(file), (perPath.get(String(file)) || 0) + 1);
+        }
         return fs.readFileSync(file, enc);
       },
     });
     foldHub(dir, { subTasks: ids.map((id) => ({ id })) }, { fsImpl });
+    for (const [f, c] of perPath) assert.ok(c <= 1, `${f} was read ${c} times`);
     return reads;
   }
   for (const n of [2, 10]) {
