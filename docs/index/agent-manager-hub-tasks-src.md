@@ -16,7 +16,7 @@ Back to the [[doc/index/agent-manager-hub-tasks|repo map]].
 ## child
 
 - `src/child-record.js` -- Exports a function that prefers a done/ copy over a live queue record for a given id.
-- `src/child-record.test.js` -- Tests that done/ copies win over live records and that missing or malformed files fall back silently or with a warning.
+- `src/child-record.test.js` -- The file contains Node.js tests for a child-record module covering priority, fallback, and error handling.
 
 ## contract
 
