@@ -67,6 +67,8 @@ function foldHub(pipelineDir, hub, { fsImpl = fs, now = Date.now() } = {}) {
   const ids = (Array.isArray(hub.subTasks) ? hub.subTasks : []).map((s) => String(s && typeof s === 'object' ? s.id : s || '')).filter(Boolean);
   // Every subtask's idle record is read once, up front, in one batched pass. The loop below and the sibling
   // repoint work from this cache (kept current as folds write and close records), so no file is re-read per iteration.
+  // Eager read is acceptable: the loop below reaches every id from 1 to n-1 and the sibling repoint reads every id too,
+  // so a lazy lookup would perform the same reads; each id is read exactly once here and never re-read in the loop.
   const cache = new Map(ids.map((id) => [id, idleRecord(pipelineDir, id, fsImpl)]));
   const idle = (id) => cache.get(id) || null;
   const folds = [];
