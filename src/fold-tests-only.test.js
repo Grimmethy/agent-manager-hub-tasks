@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { foldTestsOnlyPieces, foldHub, isTestsOnly, IDLE_STATES } = require('./fold-tests-only.js');
+const { foldTestsOnlyPieces, foldHub, isTestsOnly, filesOf, IDLE_STATES } = require('./fold-tests-only.js');
 
 function pipeline() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fold-tests-'));
@@ -271,4 +271,30 @@ test('a tests-only piece with a pinned worker is never folded and stays where it
   assert.ok(get(dir, 'adhoc', 'P-02'));
   assert.strictEqual(get(dir, 'done', 'P-02'), null);
   assert.ok(!get(dir, 'pending', 'P-01').promptContext.rawText.includes('FOLDED TESTS'));
+});
+
+test('every test-path family named by the task is tests-only', () => {
+  assert.strictEqual(isTestsOnly(piece('t1', ['tests/test_a.py', 'src/a.test.js', 'src/a_test.py', 'src/__tests__/x.js'])), true);
+});
+
+test('a code file, and a mixed list with a code file, are not tests-only', () => {
+  assert.strictEqual(isTestsOnly(piece('c1', ['src/a.js'])), false);
+  assert.strictEqual(isTestsOnly(piece('c2', ['src/a.test.js', 'src/a.js'])), false);
+});
+
+test('src/mytests/a.js is not tests-only (the path anchor must not match mytests/)', () => {
+  assert.strictEqual(isTestsOnly(piece('m1', ['src/mytests/a.js'])), false);
+});
+
+test('a piece with no Files line, or an empty Files line, is not tests-only', () => {
+  const noFiles = { id: 'n1', promptContext: { rawText: 'Do n1 with no Files line.' } };
+  assert.strictEqual(isTestsOnly(noFiles), false);
+  assert.deepStrictEqual(filesOf(noFiles), []);
+  const empty = piece('e1', []);
+  assert.strictEqual(isTestsOnly(empty), false);
+  assert.deepStrictEqual(filesOf(empty), []);
+});
+
+test('filesOf parses the comma-separated Files line in order', () => {
+  assert.deepStrictEqual(filesOf(piece('f1', ['tests/test_a.py', 'src/a.js'])), ['tests/test_a.py', 'src/a.js']);
 });
