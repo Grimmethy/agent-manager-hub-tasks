@@ -298,3 +298,67 @@ test('a piece with no Files line, or an empty Files line, is not tests-only', ()
 test('filesOf parses the comma-separated Files line in order', () => {
   assert.deepStrictEqual(filesOf(piece('f1', ['tests/test_a.py', 'src/a.js'])), ['tests/test_a.py', 'src/a.js']);
 });
+
+test('a code piece with pinnedWorker is not folded into, and its tests piece stays (own named case)', () => {
+  const dir = pipeline();
+  hub(dir, ['P-01', 'P-02']);
+  put(dir, 'pending', piece('P-01', ['src/a.js'], { pinnedWorker: 'worker-y' }));
+  put(dir, 'adhoc', piece('P-02', ['src/a.test.js']));
+  assert.deepStrictEqual(foldTestsOnlyPieces(dir).folded, []);
+  assert.ok(get(dir, 'adhoc', 'P-02'));
+  assert.strictEqual(get(dir, 'pending', 'P-01').promptContext.rawText, 'Do P-01.\nFiles: src/a.js');
+});
+
+test('a tests piece with pinnedWorker is not folded (source-side idle check)', () => {
+  const dir = pipeline();
+  hub(dir, ['P-01', 'P-02']);
+  put(dir, 'pending', piece('P-01', ['src/a.js']));
+  put(dir, 'adhoc', piece('P-02', ['src/a.test.js'], { pinnedWorker: 'worker-p' }));
+  assert.deepStrictEqual(foldTestsOnlyPieces(dir).folded, []);
+  assert.ok(get(dir, 'adhoc', 'P-02'));
+  assert.strictEqual(get(dir, 'done', 'P-02'), null);
+});
+
+test('a tests piece with leasedTo is not folded', () => {
+  const dir = pipeline();
+  hub(dir, ['P-01', 'P-02']);
+  put(dir, 'pending', piece('P-01', ['src/a.js']));
+  put(dir, 'adhoc', piece('P-02', ['src/a.test.js'], { leasedTo: 'worker-q' }));
+  assert.deepStrictEqual(foldTestsOnlyPieces(dir).folded, []);
+  assert.ok(get(dir, 'adhoc', 'P-02'));
+  assert.strictEqual(get(dir, 'done', 'P-02'), null);
+});
+
+test('a tests piece in blocked is folded (pins blocked in IDLE_STATES)', () => {
+  const dir = pipeline();
+  hub(dir, ['P-01', 'P-02']);
+  put(dir, 'pending', piece('P-01', ['src/a.js']));
+  put(dir, 'blocked', piece('P-02', ['src/a.test.js']));
+  const r = foldTestsOnlyPieces(dir);
+  assert.deepStrictEqual(r.folded.map((f) => [f.tests, f.into]), [['P-02', 'P-01']]);
+  assert.strictEqual(get(dir, 'blocked', 'P-02'), null);
+  assert.strictEqual(get(dir, 'done', 'P-02').supersededBy, 'P-01');
+});
+
+test('a tests piece in review is not folded', () => {
+  const dir = pipeline();
+  hub(dir, ['P-01', 'P-02']);
+  put(dir, 'pending', piece('P-01', ['src/a.js']));
+  put(dir, 'review', piece('P-02', ['src/a.test.js']));
+  assert.deepStrictEqual(foldTestsOnlyPieces(dir).folded, []);
+  assert.ok(get(dir, 'review', 'P-02'));
+  assert.strictEqual(get(dir, 'done', 'P-02'), null);
+  assert.strictEqual(get(dir, 'pending', 'P-01').promptContext.rawText, 'Do P-01.\nFiles: src/a.js');
+});
+
+test('P-03 folds into the nearest earlier code piece P-02 and P-01 text is byte-for-byte unchanged', () => {
+  const dir = pipeline();
+  hub(dir, ['P-01', 'P-02', 'P-03']);
+  put(dir, 'pending', piece('P-01', ['src/a.js']));
+  put(dir, 'pending', piece('P-02', ['src/b.js']));
+  put(dir, 'adhoc', piece('P-03', ['src/b.test.js']));
+  const r = foldTestsOnlyPieces(dir);
+  assert.deepStrictEqual(r.folded.map((f) => [f.tests, f.into]), [['P-03', 'P-02']]);
+  assert.strictEqual(get(dir, 'pending', 'P-01').promptContext.rawText, 'Do P-01.\nFiles: src/a.js');
+  assert.match(get(dir, 'pending', 'P-02').promptContext.rawText, /FOLDED TESTS \(from P-03/);
+});
