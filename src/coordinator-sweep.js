@@ -31,6 +31,7 @@ const path = require('path');
 const { getConfig, ensureRegistered } = require('agent-manager/src/config.js');
 const { findTaskRecordById } = require('agent-manager/src/forensic-bundle.js');
 const { findChildRecord } = require('./child-record.js');
+const { listReplacements } = require('./replaced-pieces.js');
 const { appendHistoryEvent } = require('agent-manager/src/task-history.js');
 const { runIntegrationGate, realExec } = require('./decompose-integration-gate.js');
 const { wireDecomposedBlueprints } = require('agent-manager/src/wire-decomposed-blueprints.js');
@@ -255,8 +256,8 @@ function childPhase(status, strictMergeHub = false) {
 // partial progress silently -- caught live 2026-09-03: two coordinator hubs stuck at 0/2
 // and 2/4 for days, every runnable child behind a sibling that had died in
 // needs-clarification, while the workers ran observability tasks "instead".
-const STUCK_STATES = new Set(['needs-clarification', 'blocked']);
-const DEP_UNCLEARABLE = new Set(['needs-clarification', 'blocked', 'abandoned']);
+const STUCK_STATES = new Set(['needs-clarification', 'blocked', 'replaced-missing']);
+const DEP_UNCLEARABLE = new Set(['needs-clarification', 'blocked', 'abandoned', 'replaced-missing']);
 
 // A PREMIUM hub (premiumPriority on its record) escalates in hours: 2026-10-23, the multi-chat hubs sat stuck for a day or more with nobody working
 // the blocked piece, so lanes ran dry and borrowed other projects' work. AGENT_MANAGER_COORDINATOR_PREMIUM_STUCK_ESCALATE_HOURS (default 6; 0 = never;
@@ -450,11 +451,14 @@ async function coordinatorSweep({ pipelineDir, repoRoot, runGate = runStackedGat
 
     summary.checked += 1;
     const recById = new Map();
+    // A piece retired as "replaced by X": X joins the checklist first, so this same pass cannot complete the hub without it.
+    const replaced = listReplacements(parent, path.join(pipelineDir, 'queue'), (id) => findChildRecord(pipelineDir, id, findTaskRecordById));
+    for (const r of replaced.added) appendHistoryEvent(parent, 'advisory', `listed ${r.id}: it replaces ${r.replaces}`);
     for (const st of parent.subTasks) {
       const rec = st && st.id ? findChildRecord(pipelineDir, st.id, findTaskRecordById) : null;
       recById.set(st && st.id, rec);
       const carried = applyCarryHold(st, classifyChildStatus(rec), Date.now());
-      st.status = carried.status;
+      st.status = replaced.unlisted.has(st.id) ? 'replaced-missing' : carried.status;
       if (carried.event) appendHistoryEvent(parent, 'advisory', carried.event);
     }
     // A hub built before "one hub = one stacked chain" may be mixed (some pieces stacked, some independent and stuck behind a merge):

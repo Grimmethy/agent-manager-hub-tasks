@@ -19,6 +19,7 @@
 
 const fs = require('fs');
 const { appendHistoryEvent } = require('agent-manager/src/task-history.js');
+const { isReplacedBy } = require('./replaced-pieces.js');
 
 const UNSTARTED_STATES = new Set(['adhoc', 'pending', 'derived']);
 
@@ -52,8 +53,13 @@ function restackHubChain(parent, recById) {
     const rec = recs[i];
     if (!rec || !rec.task || !UNSTARTED_STATES.has(rec.state) || !rec.file) return;
     // nearest EARLIER sibling that still has a record (a missing one would leave a dependsOn that can never be satisfied)
+    // A replacement never waits on the piece it replaces (listed right before it), nor on the ones that piece replaced.
     let prev = null;
-    for (let k = i - 1; k >= 0; k -= 1) { if (recs[k] && recs[k].task) { prev = subs[k].id; break; } }
+    let replacedId = st.id;
+    for (let k = i - 1; k >= 0; k -= 1) {
+      if (isReplacedBy(recs[k], replacedId)) { replacedId = subs[k].id; continue; }
+      if (recs[k] && recs[k].task) { prev = subs[k].id; break; }
+    }
     const task = rec.task;
     const keep = (Array.isArray(task.dependsOn) ? task.dependsOn : []).filter((d) => !siblingIds.has(d));
     const wantDeps = prev ? [...keep, prev] : keep;
